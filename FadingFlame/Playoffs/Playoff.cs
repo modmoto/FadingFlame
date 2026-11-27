@@ -27,18 +27,14 @@ namespace FadingFlame.Playoffs
             int season,
             List<League> leagues)
         {
-            var betterPlayers = new List<PlayerInLeague>();
-            // first leagues
-            betterPlayers.Add(BetterOf(leagues, 1, 1));
-            betterPlayers.Add(BetterOf(leagues, 2, 2));
-            betterPlayers.Add(WeekerOf(leagues, 1, 2));
-            betterPlayers.Add(BetterOf(leagues, 2, 1));
-            betterPlayers.Add(WeekerOf(leagues, 1, 1));
-            betterPlayers.Add(BetterOf(leagues, 1, 3));
-            betterPlayers.Add(BetterOf(leagues, 1, 2));
-            betterPlayers.Add(WeekerOf(leagues, 2, 1));
+            const int topGroupCount = 4;
+            var topGroups = leagues.Take(topGroupCount).ToList();
+            // Put group winners and runners-up in opposite halves of the bracket.
+            var seededPlayers = topGroups.Select(group => group.Players.First())
+                .Concat(topGroups.AsEnumerable().Reverse().Select(group => group.Players.Skip(1).First()))
+                .ToList();
 
-            var lowerLeagues = leagues.Skip(4).ToList();
+            var lowerLeagues = leagues.Skip(topGroupCount).ToList();
             var weekerPlayers = lowerLeagues.Select(l => l.Players.First()).ToList();
             var skips = 1;
             while (weekerPlayers.Count != 16)
@@ -51,12 +47,12 @@ namespace FadingFlame.Playoffs
             weekerPlayers.Shuffle();
 
             var playersWithFreeWins = new List<PlayerInLeague>();
-            var playersCount = weekerPlayers.Count + betterPlayers.Count;
+            var playersCount = weekerPlayers.Count + seededPlayers.Count;
             var remainingRounds = NormalRounds.Where(r => r < playersCount).ToList();
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < seededPlayers.Count; i++)
             {
                 var dummyPlayer = PlayerInLeague.Create(ObjectId.Empty);
-                playersWithFreeWins.Add(betterPlayers[i]);
+                playersWithFreeWins.Add(seededPlayers[i]);
                 playersWithFreeWins.Add(dummyPlayer);
                 var playerIndex = i * 2;
                 playersWithFreeWins.Add(weekerPlayers[playerIndex]);
@@ -106,34 +102,6 @@ namespace FadingFlame.Playoffs
             }
             
             return playoff;
-        }
-
-        private static PlayerInLeague BetterOf(List<League> leagues, int league, int place)
-        {
-            var offset = (league - 1) * 2;
-            var playerA = leagues[offset].Players[place - 1];
-            var playerB = leagues[offset + 1].Players[place - 1];
-            if (playerA.BattlePoints == playerB.BattlePoints)
-            {
-
-                return playerA.VictoryPoints > playerB.VictoryPoints ? playerA : playerB;
-            }
-
-            return playerA.BattlePoints > playerB.BattlePoints ? playerA : playerB;
-        }
-        
-        private static PlayerInLeague WeekerOf(List<League> leagues, int league, int place)
-        {
-            var offset = (league - 1) * 2;
-            var playerA = leagues[offset].Players[place - 1];
-            var playerB = leagues[offset + 1].Players[place - 1];;
-            if (playerA.BattlePoints == playerB.BattlePoints)
-            {
-
-                return playerA.VictoryPoints < playerB.VictoryPoints ? playerA : playerB;
-            }
-
-            return playerA.BattlePoints < playerB.BattlePoints ? playerA : playerB;
         }
 
         public void SetDeadline(List<DateTime> dateTimes)
