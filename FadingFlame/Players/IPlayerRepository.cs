@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using FadingFlame.Admin;
 using FadingFlame.Lists;
 using FadingFlame.Repositories;
 using MongoDB.Bson;
@@ -18,7 +19,8 @@ namespace FadingFlame.Players
         Task<Player> LoadByEmail(string accountEmail);
         Task<List<Player>> PlayersThatEnrolledInNextSeason();
         Task<List<Player>> LoadForLeague(List<ObjectId> playerIds);
-        Task Update(List<Player> enlistedPlayers);
+        Task ReleaseLists(int seasonId, List<SeasonRegistration> roster);
+        Task SaveRegistration(int seasonId, Player player, Army nextArmy, int? assessment);
     }
 
     public class PlayerRepository : MongoDbRepositoryBase, IPlayerRepository
@@ -51,8 +53,13 @@ namespace FadingFlame.Players
             player.ArmyNextSeason = nextList;
         }
 
-        public async Task UpdateWithLists(Player player)
+        public Task UpdateWithLists(Player player) => SeasonChanges.Run(async () =>
         {
+            var stored = await LoadFirst<Player>(player.Id);
+            if (stored != null && (stored.LastReleasedSeasonId != player.LastReleasedSeasonId ||
+                (player.Id != Leagues.LeagueConstants.FreeWinPlayer && stored.ArmyIdNextSeason != player.ArmyIdNextSeason)))
+                throw new System.InvalidOperationException("The registration changed. Reload before saving lists.");
+
             if (player.ArmyCurrentSeason != null)
             {
                 if (player.ArmyIdCurrentSeason == default)
@@ -79,12 +86,23 @@ namespace FadingFlame.Players
                 }
             }
 
-            await Upsert(player);
-        }
+            await SavePlayer(player, stored?.ArmyIdNextSeason ?? ObjectId.Empty);
+        });
 
-        public Task Update(Player player)
+        public Task Update(Player player) => SavePlayer(player, player.ArmyIdNextSeason);
+
+        private async Task SavePlayer(Player player, ObjectId expectedRegistration)
         {
-            return Upsert(player);
+            try
+            {
+                await Upsert(player, p => p.Id == player.Id && p.LastReleasedSeasonId == player.LastReleasedSeasonId &&
+                    p.ArmyIdNextSeason == expectedRegistration);
+            }
+            catch (MongoException ex) when (ex is MongoCommandException { Code: 11000 } ||
+                                            ex is MongoWriteException { WriteError.Category: ServerErrorCategory.DuplicateKey })
+            {
+                throw new System.InvalidOperationException("The season or registration changed. Reload the player before saving.", ex);
+            }
         }
 
         public Task Insert(Player player)
@@ -105,7 +123,8 @@ namespace FadingFlame.Players
 
         public Task<List<Player>> PlayersThatEnrolledInNextSeason()
         {
-            return LoadAll<Player>(p => p.ArmyIdNextSeason != default);
+            var placeholder = Leagues.LeagueConstants.FreeWinPlayer;
+            return LoadAll<Player>(p => p.ArmyIdNextSeason != default && p.Id != placeholder);
         }
 
         public async Task<List<Player>> LoadForLeague(List<ObjectId> playerIds)
@@ -126,9 +145,68 @@ namespace FadingFlame.Players
             }
         }
 
-        public Task Update(List<Player> enlistedPlayers)
+        public Task SaveRegistration(int seasonId, Player player, Army nextArmy, int? assessment) => SeasonChanges.Run(async () =>
         {
-            return UpsertMany(enlistedPlayers);
+            var next = await CreateCollection<Season>().Find(_ => true)
+                .SortByDescending(s => s.SeasonId).FirstOrDefaultAsync();
+            if (next?.SeasonId != seasonId || next.ReleaseRoster != null)
+                throw new System.InvalidOperationException("Registration for this season has closed. Reload the page.");
+
+            // Each submission gets its own document. A stale form can never edit a published list.
+            var oldId = player.ArmyIdNextSeason;
+            var newId = ObjectId.Empty;
+            if (nextArmy != null)
+            {
+                nextArmy.Id = ObjectId.GenerateNewId();
+                nextArmy.Season = seasonId;
+                await _listRepository.Insert(nextArmy);
+                newId = nextArmy.Id;
+            }
+            var change = Builders<Player>.Update.Set(p => p.ArmyIdNextSeason, newId);
+            if (assessment.HasValue) change = change.Set(p => p.SelfAssessment, assessment);
+            var saved = await CreateCollection<Player>().UpdateOneAsync(p => p.Id == player.Id &&
+                p.LastReleasedSeasonId == player.LastReleasedSeasonId && p.ArmyIdNextSeason == oldId, change);
+            if (saved.MatchedCount == 0)
+            {
+                if (newId != ObjectId.Empty) await _listRepository.Delete(newId);
+                throw new System.InvalidOperationException("Your registration changed. Reload the page before editing your lists.");
+            }
+
+            player.ArmyIdNextSeason = newId;
+            player.ArmyNextSeason = nextArmy;
+            if (assessment.HasValue) player.SelfAssessment = assessment;
+            if (oldId != ObjectId.Empty && oldId != player.ArmyIdCurrentSeason)
+                await _listRepository.Delete(oldId);
+        });
+
+        public async Task ReleaseLists(int seasonId, List<SeasonRegistration> roster)
+        {
+            var players = CreateCollection<Player>();
+            var updates = new List<WriteModel<Player>>();
+            foreach (var entry in roster)
+            {
+                var pending = Builders<Player>.Filter.Where(p => p.Id == entry.PlayerId &&
+                    (p.LastReleasedSeasonId == null || p.LastReleasedSeasonId < seasonId));
+                // Keep a new submission made since the release roster was captured.
+                const string nextArmy = nameof(Player.ArmyIdNextSeason);
+                var fields = new BsonDocument
+                {
+                    { nameof(Player.ArmyIdCurrentSeason), entry.ArmyId },
+                    { nameof(Player.LastReleasedSeasonId), seasonId },
+                    { nextArmy, new BsonDocument("$cond", new BsonArray
+                        { new BsonDocument("$eq", new BsonArray { "$" + nextArmy, entry.ArmyId }), ObjectId.Empty, "$" + nextArmy }) }
+                };
+                PipelineDefinition<Player, Player> change = new[] { new BsonDocument("$set", fields) };
+                updates.Add(new UpdateOneModel<Player>(pending, Builders<Player>.Update.Pipeline(change)));
+            }
+
+            var result = await players.BulkWriteAsync(updates);
+            if (result.MatchedCount == roster.Count) return;
+            // A retry may find some or all of the lists already released.
+            var ids = roster.Select(entry => entry.PlayerId).ToList();
+            var released = await players.CountDocumentsAsync(p => ids.Contains(p.Id) && p.LastReleasedSeasonId >= seasonId);
+            if (released != roster.Count)
+                throw new System.InvalidOperationException("A player in the release roster is missing. The season has not advanced.");
         }
     }
 }

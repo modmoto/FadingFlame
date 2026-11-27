@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using FadingFlame.Admin;
 using DSharpPlus.Entities;
 using MongoDB.Bson;
 
@@ -7,6 +9,15 @@ namespace FadingFlame.Leagues
     public class LeagueConstants
     {
         public static ObjectId FreeWinPlayer => new("507f1f77bcf86cd799439011");
+        public static string DivisionIdAt(int groupIndex) => $"{groupIndex / 2 + 1}{(groupIndex % 2 == 0 ? 'A' : 'B')}";
+
+        public static League CreateGroup(Season season, int groupIndex)
+        {
+            var divisionId = DivisionIdAt(groupIndex);
+            var name = Names.ElementAtOrDefault(groupIndex) ?? $"League {divisionId}";
+            return League.Create(season.SeasonId, season.StartDate, divisionId, name);
+        }
+
         public static List<string> Names => new()
         {
             "Sunna",

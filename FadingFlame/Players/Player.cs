@@ -18,6 +18,8 @@ namespace FadingFlame.Players
         public Army ArmyNextSeason  { get; set; }
         public ObjectId ArmyIdCurrentSeason  { get; set; }
         public ObjectId ArmyIdNextSeason  { get; set; }
+        [BsonIgnoreIfNull]
+        public int? LastReleasedSeasonId { get; set; }
         public Mmr Mmr  { get; set; }
         public bool SubmittedLists => ArmyIdCurrentSeason != default;
         public Location Location { get; set; }

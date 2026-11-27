@@ -30,11 +30,6 @@ namespace FadingFlame.Leagues
             ? GameDays.Last().Matchups 
             : new List<Matchup>();
 
-        [BsonIgnore]
-        public Matchup PromotionMatchOverOneLeague => PromotionMatches.LastOrDefault();
-        [BsonIgnore]
-        public Matchup PromotionMatchOverTwoLeagues => PromotionMatches.SkipLast(1).LastOrDefault();
-
         public DateTime StartDate { get; set; }
         [BsonElement("RelegationDeadLine")]
         public DateTime PromotionDeadLine { get; set; }
@@ -243,23 +238,10 @@ namespace FadingFlame.Leagues
             }
         }
 
-        public void CreatePromotions(League oneLeagueBelow, League twoLeagueBelow, bool isUneven)
+        public void SetPromotionMatches(List<Matchup> matches)
         {
-            GameDays = GameDays.Take(MaxPlayerCount - 1).ToList();
-            
-            var promotionMatches = new List<Matchup>();
-                
-            if (twoLeagueBelow != null && !DivisionId.StartsWith("1"))
-            {
-                promotionMatches.Add(Matchup.CreatePromotionGame(Players[3].Id, twoLeagueBelow.Players[0].Id));
-            }
-                
-            if (oneLeagueBelow != null)
-            {
-                promotionMatches.Add(Matchup.CreatePromotionGame(Players[4].Id, oneLeagueBelow.Players[1].Id));
-            }
-
-            GameDays.Add(GameDay.Create(GameDays.Last().StartDate.AddDays(14), promotionMatches));
+            GameDays = GameDays.Take(GamesCount).ToList();
+            GameDays.Add(GameDay.Create(GameDays.Last().StartDate.AddDays(14), matches));
         }
 
         public void ResetZeroToZero(ObjectId matchId)

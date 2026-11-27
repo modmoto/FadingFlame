@@ -277,6 +277,10 @@
   @if (!_seasonState.NextSeason.ListSubmissionIsOver && _isTheRightUser || _seasonState.NextSeason.ListSubmissionIsOver && _loggedInUserState.UserIsAdmin)
   {
     <h4>Lists next season</h4>
+    @if (_registrationError != null)
+    {
+      <div class="alert alert-warning" role="alert">@_registrationError</div>
+    }
     @if (_player.SubmitedListsNextSeason)
     {
       <div class="pb-3 mt-3 alert alert-info" role="alert" style="max-width: 25rem">
@@ -369,7 +373,6 @@
 @inject IGeoLocationService _geoLocationService
 @inject IListAcceptAndRejectService _acceptAndRejectService
 @inject IListValidationService _listValidationService
-@inject IListRepository _listRepository
 
 @code{
   private EditUserModel _editUserModel = new();
@@ -394,6 +397,7 @@
   private Player _player = new();
   private bool _loading;
   private bool _loadingListsNextSeason;
+  private string _registrationError;
 
   [Parameter]
   public string Id { get; set; }
@@ -488,12 +492,9 @@
   
   private void SetListNextSeasonEditModel()
   {
-    _editListModelNextSeason = new EditListsModel
-    {
-      SelfAssessment = _player.SelfAssessment,
-      List1 = ToModel(_player.ArmyNextSeason?.List1),
-      List2 = ToModel(_player.ArmyNextSeason?.List2)
-    };
+    _editListModelNextSeason.SelfAssessment = _player.SelfAssessment;
+    _editListModelNextSeason.List1 = ToModel(_player.ArmyNextSeason?.List1);
+    _editListModelNextSeason.List2 = ToModel(_player.ArmyNextSeason?.List2);
   }
   
   private string GetOriginalPointsString(MatchResult result)
@@ -528,44 +529,39 @@
   {
     _loadingListsNextSeason = true;
 
-    await _listRepository.Delete(_player.ArmyIdNextSeason);
-    _player.RetractParticipationNextSeason();
-    await _playerRepository.UpdateWithLists(_player);
-    _editListModelNextSeason = new EditListsModel
+    try
     {
-      List1 = new GameListEditModel(),
-      List2 = new GameListEditModel()
-    };
-    
-    _loadingListsNextSeason = false;
+      _registrationError = null;
+      await _playerRepository.SaveRegistration(_seasonState.NextSeason.SeasonId, _player, null, null);
+      _editListModelNextSeason.List1 = new GameListEditModel();
+      _editListModelNextSeason.List2 = new GameListEditModel();
+    }
+    catch (InvalidOperationException ex) { _registrationError = ex.Message; }
+    finally { _loadingListsNextSeason = false; }
   }
 
   private async Task OnSubmitListNextSeason()
   {
     _loadingListsNextSeason = true;
-    await ValidateListEdit(_messageStoreListsNextSeason, _editListModelNextSeason);
-    
-    if (!_editContextListsNextSeason.Validate())
+    try
     {
-      _loadingListsNextSeason = false;
-      return;
-    }
+      _registrationError = null;
+      var model = _editListModelNextSeason;
+      await ValidateListEdit(_messageStoreListsNextSeason, model);
+      if (!_editContextListsNextSeason.Validate()) return;
 
-    if (_editListModel.List1.Name == _editListModel.List2.Name)
-    {
-      _editListModelNextSeason.List1.Name += "_1";
-      _editListModelNextSeason.List2.Name += "_2";
+      var sameName = model.List1.Name == model.List2.Name;
+      var army = new Army
+      {
+        List1 = GameList.Create(sameName ? model.List1.Name + "_1" : model.List1.Name, model.List1.List, model.List1.Faction),
+        List2 = GameList.Create(sameName ? model.List2.Name + "_2" : model.List2.Name, model.List2.List, model.List2.Faction)
+      };
+      await _playerRepository.SaveRegistration(_seasonState.NextSeason.SeasonId, _player, army, model.SelfAssessment);
     }
-    
-    var list1 = GameList.Create(_editListModelNextSeason.List1.Name, _editListModelNextSeason.List1.List, _editListModelNextSeason.List1.Faction);
-    var list2 = GameList.Create(_editListModelNextSeason.List2.Name, _editListModelNextSeason.List2.List, _editListModelNextSeason.List2.Faction);
-
-    _player.SubmitListsNextSeason(list1, list2, _seasonState.CurrentSeason.SeasonId, _editListModelNextSeason.SelfAssessment);
-    await _playerRepository.UpdateWithLists(_player);
-    
-    _loadingListsNextSeason = false;
+    catch (InvalidOperationException ex) { _registrationError = ex.Message; }
+    finally { _loadingListsNextSeason = false; }
   }
-  
+
   private async Task ValidateListEdit(ValidationMessageStore messageStoreLists, EditListsModel editListModel)
   {
     messageStoreLists.Clear();
@@ -576,18 +572,18 @@
     if (editListModel.List1.Faction == default) messageStoreLists.Add(() => editListModel.List1.Faction, Errors.FactionRequired);
     if (editListModel.List2.Faction == default) messageStoreLists.Add(() => editListModel.List2.Faction, Errors.FactionRequired);
 
-    await AddListErrors(editListModel.List1.List, FieldIdentifier.Create(() => editListModel.List1.List));
-    await AddListErrors(editListModel.List2.List, FieldIdentifier.Create(() => editListModel.List2.List));
+    await AddListErrors(messageStoreLists, editListModel.List1.List, FieldIdentifier.Create(() => editListModel.List1.List));
+    await AddListErrors(messageStoreLists, editListModel.List2.List, FieldIdentifier.Create(() => editListModel.List2.List));
   }
 
-  private async Task AddListErrors(string list, FieldIdentifier errorField)
+  private async Task AddListErrors(ValidationMessageStore store, string list, FieldIdentifier errorField)
   {
     var validationErrors1 = await _listValidationService.Validate(list);
     if (validationErrors1.Any())
     {
       foreach (var error in validationErrors1)
       {
-        _messageStoreLists.Add(errorField, error);
+        store.Add(errorField, error);
       }
     }
   }
@@ -640,7 +636,7 @@
   private async Task RequestListChange1()
   {
     _messageStoreLists.Clear();
-    await AddListErrors(_editListModel.List1.List, FieldIdentifier.Create(() => _editListModel.List1.List));
+    await AddListErrors(_messageStoreLists, _editListModel.List1.List, FieldIdentifier.Create(() => _editListModel.List1.List));
 
     if (!_editContextLists.Validate())
     {
@@ -655,7 +651,7 @@
   private async Task RequestListChange2()
   {
     _messageStoreLists.Clear();
-    await AddListErrors(_editListModel.List2.List, FieldIdentifier.Create(() => _editListModel.List2.List));
+    await AddListErrors(_messageStoreLists, _editListModel.List2.List, FieldIdentifier.Create(() => _editListModel.List2.List));
 
     if (!_editContextLists.Validate())
     {

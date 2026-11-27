@@ -5,6 +5,8 @@
 @using FadingFlame.Matchups
 @using FadingFlame.Players
 @using FadingFlame.Playoffs
+@using Microsoft.Extensions.Logging
+@using MongoDB.Driver
 @using MongoDB.Bson
 
 @if (_loggedInUserState.UserIsAdmin)
@@ -124,16 +126,24 @@
             <div class="container">
                 <div class="row">
                     <div class="m-2 col">
-                        <button disabled="@(_loadingMoveLeagueOver || _unfinishedPromotions.Any() || _promotionsMatchesNotCreatedEverywhere)" type="button" class="btn btn-primary" @onclick="MakePromotionsAndDemotionsOver">
-                            @if (_loadingMoveLeagueOver)
+                        @if (_seasonWarning != null)
+                        {
+                            <div class="alert alert-warning" role="alert">@_seasonWarning</div>
+                        }
+                        @if (_seasonActionError != null)
+                        {
+                            <div class="alert alert-danger" role="alert">@_seasonActionError</div>
+                        }
+                        <button disabled="@(SeasonActionBusy || _releaseInProgress || _seasonWarning != null || _unfinishedPromotions || _promotionsMissing)" type="button" class="btn btn-primary" @onclick="MakePromotionsAndDemotionsOver">
+                            @if (_action == SeasonAction.BuildDraft)
                             {
                                 <span class="spinner-border spinner-border-sm mr-1"></span>
                             }
-                            @if (_promotionsMatchesNotCreatedEverywhere)
+                            @if (_promotionsMissing)
                             {
                                 <span>Promotion matches not created</span>
                             }
-                            else if (_unfinishedPromotions.Any())
+                            else if (_unfinishedPromotions)
                             {
                                 <span>Promotion matches not finished, can not make pro and demotions</span>
                             }
@@ -144,7 +154,7 @@
                         </button>
                     </div>
                     <div class="m-2 col">
-                        @if (!_leaguesNextSeason.Any())
+                        @if (!_releaseInProgress && !_leaguesNextSeason.Any())
                         {
                             <button disabled type="button" class="btn btn-primary">
                                 Matches not created for next season, make promotions and demotions first to make next season official
@@ -152,18 +162,18 @@
                         } 
                         else
                         {
-                            if (_leaguesNextSeason.Any(l => l.Players.Count != League.MaxPlayerCount))
+                            if (_draftWarning != null)
                             {
                                 <div class="pt-3 pb-3 alert alert-warning text-center" role="alert">
-                                    Not all leagues have @League.MaxPlayerCount players, make sure this is wanted like that
+                                    @_draftWarning
                                 </div>
                             }
-                            <button disabled="@_loadingMakingSeasonOfficial" class="btn btn-primary" @onclick="ApproveMatchesNextSeason">
-                                @if (_loadingMakingSeasonOfficial)
+                            <button disabled="@(SeasonActionBusy || (!_releaseInProgress && (_seasonWarning != null || _draftWarning != null)))" class="btn btn-primary" @onclick="ApproveMatchesNextSeason">
+                                @if (_action == SeasonAction.Release)
                                 {
                                     <span class="spinner-border spinner-border-sm mr-1"></span>
                                 }
-                                Make next season official and release lists and matches
+                                @(_releaseInProgress ? "Resume season release" : "Make next season official and release lists and matches")
                             </button>
                         }
                     </div>
@@ -196,22 +206,13 @@
                         </button>
                     </div>
                     <div class="m-2 col">
-                        @if (_promotionMatchesStarted)
-                        {
-                            <button disabled type="button" class="btn btn-primary">
-                                There are finished promotion matches, can not create promotion matches anymore
-                            </button>
-                        }
-                        else
-                        {
-                            <button disabled="@_loadingPromotionMatches" type="button" class="btn btn-primary" @onclick="CreateRelegatonMatches">
-                                @if (_loadingPromotionMatches)
-                                {
-                                    <span class="spinner-border spinner-border-sm mr-1"></span>
-                                }
-                                Create Promotion matches
-                            </button>
-                        }
+                        <button disabled="@(SeasonActionBusy || _releaseInProgress || _promotionSetupError != null || !_promotionsMissing)" type="button" class="btn btn-primary" @onclick="CreatePromotionMatches">
+                            @if (_action == SeasonAction.CreatePromotions)
+                            {
+                                <span class="spinner-border spinner-border-sm mr-1"></span>
+                            }
+                            @(_promotionsMissing ? "Create missing promotion matches" : "Promotion matches ready")
+                        </button>
                     </div>
                     <div class="m-2 col">
                         @if (_playoffsStarted)
@@ -267,7 +268,7 @@
                                     Season is publicly visible
                                 </label>
                             </div>
-                            <button disabled="@_loadingSeasons" class="btn btn-primary">
+                            <button disabled="@(_loadingSeasons || SeasonActionBusy || _releaseInProgress)" class="btn btn-primary">
                                 @if (_loadingSeasons)
                                 {
                                     <span class="spinner-border spinner-border-sm mr-1"></span>
@@ -298,7 +299,7 @@
                                 <input type="date" @bind="_deadLineOfPlayoffs[4]" class="form-control mb-3"/>
                             </div>
 
-                            <button disabled="@_loadingSeasons" class="btn btn-primary">
+                            <button disabled="@(_loadingSeasons || SeasonActionBusy || _releaseInProgress)" class="btn btn-primary">
                                 @if (_loadingSeasons)
                                 {
                                     <span class="spinner-border spinner-border-sm mr-1"></span>
@@ -342,7 +343,7 @@
                                     Season is publicly visible
                                 </label>
                             </div>
-                            <button disabled="@_loadingSeasons" class="btn btn-primary">
+                            <button disabled="@(_loadingSeasons || SeasonActionBusy || _releaseInProgress)" class="btn btn-primary">
                                 @if (_loadingSeasons)
                                 {
                                     <span class="spinner-border spinner-border-sm mr-1"></span>
@@ -403,6 +404,7 @@
     </div>
 }
 
+@inject ILogger<Admin> Logger
 @inject LoggedInUserState _loggedInUserState
 @inject IPlayoffCommandHandler _playoffCommandHandler
 @inject IPlayerRepository _playerRepository
@@ -421,8 +423,14 @@
     private bool _loadingPlayoffs;
     private bool _loadingSeasons;
     private bool _loadingApprovalOfList;
-    private bool _loadingMoveLeagueOver;
-    private bool _loadingPromotionMatches;
+    private enum SeasonAction { BuildDraft, Release, CreatePromotions }
+    private SeasonAction? _action;
+    private bool SeasonActionBusy => _action.HasValue;
+    private bool _releaseInProgress;
+    private string _seasonWarning;
+    private string _draftWarning;
+    private string _seasonActionError;
+    private string _promotionSetupError;
     private bool _loadingDiscordTags;
     private Playoff _playoff;
     private List<Player> _players = new();
@@ -431,13 +439,11 @@
     private List<PenaltyUser> _pendingPenalties = new();
     private List<League> _leaguesThisSeason = new();
     private List<League> _leaguesNextSeason = new();
-    private List<Matchup> _unfinishedPromotions = new();
+    private bool _unfinishedPromotions;
     private List<DateTime> _deadLineOfPlayoffs = new DateTime[5].ToList();
     private DateTime _deadLinePromotions;
-    private bool _promotionsMatchesNotCreatedEverywhere;
-    private bool _promotionMatchesStarted;
+    private bool _promotionsMissing;
     private bool _playoffsStarted;
-    private bool _loadingMakingSeasonOfficial;
     private bool _loadingCreateEmptyLeagueInCurrentSeason;
     private bool _loadingResetDeploymentAndSecondaries;
     private List<PlayerAndLeagueError> _playersNotFound = new();
@@ -447,26 +453,50 @@
         _loggedInUserState.UserLoggedIn += (_, _) => StateHasChanged();
     }
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => RefreshAdminData();
+
+    private async Task RefreshAdminData()
     {
         _players = await _playerRepository.LoadAll();
         _playersEnrolledInNextSeason = await _playerRepository.PlayersThatEnrolledInNextSeason();
         _pendingListChanges = await _listRepository.LoadWithPendingChanges();
         var seasons = await _seasonRepository.LoadSeasons();
+        _seasonState.SetSeasons(seasons);
+        _releaseInProgress = seasons[0].ReleaseRoster != null;
         _leaguesNextSeason = await _leagueRepository.LoadForSeason(seasons[0].SeasonId);
         _leaguesThisSeason = await _leagueRepository.LoadForSeason(seasons[1].SeasonId);
         _pendingPenalties = await _penaltyService.GetPenalties(seasons[1].SeasonId);
         _playoff = await _playoffRepository.LoadForSeason(_seasonState.CurrentSeason.SeasonId);
+        _playoffsStarted = false;
+        _deadLineOfPlayoffs = new DateTime[5].ToList();
         if (_playoff != null)
         {
             _playoffsStarted = _playoff.Rounds.Any() && _playoff.Rounds.SelectMany(r => r.Matchups).Any(m => m.IsFinished && m.Player2 != ObjectId.Empty);
             _deadLineOfPlayoffs = _playoff.Rounds.Select(r => r.DeadLine).ToList();
         }
-        _promotionsMatchesNotCreatedEverywhere = _leaguesThisSeason[0].PromotionMatches.Count == 0;
-        _deadLinePromotions = _leaguesThisSeason[0].PromotionDeadLine;
-        var promotionMatches = _leaguesThisSeason.SelectMany(c => c.PromotionMatches).ToList();
-        _unfinishedPromotions = promotionMatches.Where(r => !r.IsFinished).ToList();
-        _promotionMatchesStarted = !_promotionsMatchesNotCreatedEverywhere && promotionMatches.Any(m => m.IsFinished);
+        var experienced = await _leagueRepository.PreviousParticipants(seasons[0].SeasonId);
+        _seasonWarning = _releaseInProgress ? null : SeasonPlacement.EnrollmentWarning(_playersEnrolledInNextSeason, experienced)
+            ?? SeasonPlacement.ScheduleWarning(seasons[0]);
+        _draftWarning = _releaseInProgress ? null : SeasonPlacement.DraftWarning(_leaguesNextSeason, _playersEnrolledInNextSeason, experienced, seasons[0]);
+        if (!_releaseInProgress && _seasonWarning == null && _draftWarning == null)
+            _draftWarning = SeasonPlacement.PlacementWarning(_leaguesNextSeason, _leaguesThisSeason, _playersEnrolledInNextSeason, experienced);
+        _promotionSetupError = null;
+        _unfinishedPromotions = false;
+        try
+        {
+            var fixtures = PromotionRules.Fixtures(_leaguesThisSeason);
+            _promotionSetupError = PromotionRules.ConflictingResult(_leaguesThisSeason, fixtures);
+            _seasonWarning ??= _promotionSetupError;
+            _promotionsMissing = fixtures.Any(f => f.PlayedMatch == null);
+            _unfinishedPromotions = fixtures.Any(f => f.PlayedMatch?.IsFinished == false);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _promotionSetupError = ex.Message;
+            _seasonWarning ??= ex.Message;
+            _promotionsMissing = true;
+        }
+        _deadLinePromotions = _leaguesThisSeason.FirstOrDefault()?.PromotionDeadLine ?? default;
     }
 
     private async Task SaveDeadlines()
@@ -491,13 +521,8 @@
         _loadingDiscordTags = false;
     }
     
-    private async Task ApproveMatchesNextSeason()
-    {
-        _loadingMakingSeasonOfficial = true;
-        await _leagueCreationService.MakeSeasonOfficial();
-        await OnInitializedAsync();
-        _loadingMakingSeasonOfficial = false;
-    }
+    private Task ApproveMatchesNextSeason() => RunSeasonAction(SeasonAction.Release,
+        () => _leagueCreationService.MakeSeasonOfficial(_seasonState.NextSeason.SeasonId));
     
     private async Task CreateEmptyLeagueInCurrentSeason()
     {
@@ -518,7 +543,7 @@
     {
         _loadingPlayoffs = true;
         await _playoffCommandHandler.CreatePlayoffs();
-        await OnInitializedAsync();
+        await RefreshAdminData();
         _loadingPlayoffs = false;
     }
     
@@ -531,6 +556,7 @@
     {
         _loadingSeasons = true;
         await _seasonRepository.Update(season);
+        await RefreshAdminData();
         _loadingSeasons = false;
     }
 
@@ -571,20 +597,34 @@
         return _players.FirstOrDefault(p => p.ArmyIdCurrentSeason == player.Id);
     }
 
-    private async void MakePromotionsAndDemotionsOver()
-    {
-        _loadingMoveLeagueOver = true;
-        await _leagueCreationService.MakePromotionsAndDemotions();
-        _loadingMoveLeagueOver = false;
-        StateHasChanged();
-    }
+    private Task MakePromotionsAndDemotionsOver() => RunSeasonAction(SeasonAction.BuildDraft,
+        () => _leagueCreationService.MakePromotionsAndDemotions(_seasonState.NextSeason.SeasonId));
 
-    private async void CreateRelegatonMatches()
+    private Task CreatePromotionMatches() => RunSeasonAction(SeasonAction.CreatePromotions,
+        () => _leagueCreationService.CreatePromotions(_seasonState.CurrentSeason.SeasonId));
+
+    private async Task RunSeasonAction(SeasonAction action, Func<Task> run)
     {
-        _loadingPromotionMatches = true;
-        await _leagueCreationService.CreatePromotions();
-        _loadingPromotionMatches = false;
-        StateHasChanged();
+        if (SeasonActionBusy) return;
+        _action = action;
+        _seasonActionError = null;
+        try
+        {
+            try { await run(); }
+            catch (InvalidOperationException ex) { _seasonActionError = ex.Message; }
+            catch (Exception ex) when (ex is MongoException or TimeoutException)
+            {
+                Logger.LogError(ex, "Database error during season action {Action}", action);
+                _seasonActionError = "The database did not confirm completion. Check the status below and retry.";
+            }
+            await RefreshAdminData();
+        }
+        catch (Exception ex) when (ex is MongoException or TimeoutException)
+        {
+            Logger.LogError(ex, "Could not refresh season status");
+            _seasonActionError = "Could not reload the season status. Refresh the page before retrying.";
+        }
+        finally { _action = null; }
     }
 
     private void GoToLeague(League league)
