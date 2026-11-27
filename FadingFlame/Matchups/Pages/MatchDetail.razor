@@ -891,6 +891,8 @@ else
         };
         _primaryObjectivePlayer1 = _player2.Id == playerId;
         _primaryObjectivePlayer2 = _player1.Id == playerId;
+        _secondaryObjectivePlayer1 = _primaryObjectivePlayer1;
+        _secondaryObjectivePlayer2 = _primaryObjectivePlayer2;
         _model.WasDefLoss = true;
         await UpdateMatchWithResult(_model);
         _settingDefWin = false;
