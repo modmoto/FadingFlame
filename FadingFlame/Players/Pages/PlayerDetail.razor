@@ -548,7 +548,7 @@
       _registrationError = null;
       var model = _editListModelNextSeason;
       await ValidateListEdit(_messageStoreListsNextSeason, model);
-      if (!_editContextListsNextSeason.Validate()) return;
+      if (!await _editContextListsNextSeason.ValidateAsync()) return;
 
       var sameName = model.List1.Name == model.List2.Name;
       var army = new Army
@@ -638,7 +638,7 @@
     _messageStoreLists.Clear();
     await AddListErrors(_messageStoreLists, _editListModel.List1.List, FieldIdentifier.Create(() => _editListModel.List1.List));
 
-    if (!_editContextLists.Validate())
+    if (!await _editContextLists.ValidateAsync())
     {
       return;
     }
@@ -653,7 +653,7 @@
     _messageStoreLists.Clear();
     await AddListErrors(_messageStoreLists, _editListModel.List2.List, FieldIdentifier.Create(() => _editListModel.List2.List));
 
-    if (!_editContextLists.Validate())
+    if (!await _editContextLists.ValidateAsync())
     {
       return;
     }
@@ -763,7 +763,7 @@
     _loadingLateListSubmit = true;
     await ValidateListEdit(_messageStoreLists, _editListModel);
     
-    if (!_editContextLists.Validate())
+    if (!await _editContextLists.ValidateAsync())
     {
       _loadingLateListSubmit = false;
       return;
