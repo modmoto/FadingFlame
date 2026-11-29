@@ -17,4 +17,8 @@ RUN dotnet publish "FadingFlame.csproj" -c Release -o /app/publish
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
+# mount point for the persistent Data Protection keys volume, owned by the app user
+USER root
+RUN mkdir -p /app/dataprotection-keys && chown -R $APP_UID /app/dataprotection-keys
+USER $APP_UID
 ENTRYPOINT ["dotnet", "FadingFlame.dll"]

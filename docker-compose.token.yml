@@ -15,6 +15,8 @@ services:
       - ASPNETCORE_HTTP_PORTS=80
       - MMR_SERVICE_URI=http://mmr-service
       - API_SECRET=${API_SECRET}
+    volumes:
+      - fading-flame-dataprotection:/app/dataprotection-keys
 
   mmr-service:
     image: modmoto/w3champions-mmr-service:5671
@@ -42,3 +44,5 @@ networks:
 volumes:
   mongo-db-fading-flame:
     name: mongo-db-fading-flame-${CONTAINER_SUFFIX}
+  fading-flame-dataprotection:
+    name: fading-flame-dataprotection-${CONTAINER_SUFFIX}

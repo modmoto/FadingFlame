@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Threading.Tasks;
 using System.IdentityModel.Tokens.Jwt;
 using FadingFlame.Admin;
 using FadingFlame.Discord;
@@ -11,6 +13,7 @@ using FadingFlame.Playoffs;
 using FadingFlame.ReadModelBase;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +44,12 @@ namespace FadingFlame
             
             JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 
+            // The login cookie is encrypted with Data Protection keys. Without persisted keys every new container
+            // gets fresh keys and the cookie becomes invalid, so keep them in a volume.
+            services.AddDataProtection()
+                .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(AppContext.BaseDirectory, "dataprotection-keys")))
+                .SetApplicationName("FadingFlame");
+
             services.AddAuthentication(options =>
                 {
                     options.DefaultScheme = "Cookies";
@@ -48,6 +57,9 @@ namespace FadingFlame
                 })
                 .AddCookie("Cookies", options =>
                 {
+                    // stay logged in for a year, extended on every visit
+                    options.ExpireTimeSpan = TimeSpan.FromDays(365);
+                    options.SlidingExpiration = true;
                     options.Events.OnSigningOut = async e =>
                     {
                         await e.HttpContext.RevokeUserRefreshTokenAsync();
@@ -68,6 +80,13 @@ namespace FadingFlame
                     options.GetClaimsFromUserInfoEndpoint = true;
 
                     options.SaveTokens = true;
+
+                    // keep the cookie after the browser is closed instead of a session cookie
+                    options.Events.OnTicketReceived = context =>
+                    {
+                        context.Properties.IsPersistent = true;
+                        return Task.CompletedTask;
+                    };
                 });
 
             services.AddHttpClient<IMmrRepository, MmrRepository>(c =>
