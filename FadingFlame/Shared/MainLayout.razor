@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using FadingFlame.Admin
 @inherits LayoutComponentBase
+@implements IDisposable
 
 <div class="page">
     <div class="sidebar">
@@ -64,6 +65,19 @@
     protected override void OnInitialized()
     {
         _loggedInUserState.UserLoggedIn += (_,_) => StateHasChanged();
+        _authenticationStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
+    }
+
+    private async void OnAuthenticationStateChanged(Task<AuthenticationState> authenticationStateTask)
+    {
+        var authenticationState = await authenticationStateTask;
+        _loggedInUserState.SetUser(authenticationState.User);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        _authenticationStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

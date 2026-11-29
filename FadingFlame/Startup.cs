@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
-using System.IdentityModel.Tokens.Jwt;
 using FadingFlame.Admin;
 using FadingFlame.Discord;
 using FadingFlame.GlobalLadder;
@@ -15,6 +14,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -42,7 +42,14 @@ namespace FadingFlame
                     }
                 );
             
-            JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
+            // Caddy terminates TLS and forwards plain http; trust its X-Forwarded-* headers so redirect urls use https
+            services.Configure<ForwardedHeadersOptions>(options =>
+            {
+                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+                // Caddy runs in the docker network with a changing ip
+                options.KnownIPNetworks.Clear();
+                options.KnownProxies.Clear();
+            });
 
             // The login cookie is encrypted with Data Protection keys. Without persisted keys every new container
             // gets fresh keys and the cookie becomes invalid, so keep them in a volume.
@@ -60,15 +67,11 @@ namespace FadingFlame
                     // stay logged in for a year, extended on every visit
                     options.ExpireTimeSpan = TimeSpan.FromDays(365);
                     options.SlidingExpiration = true;
-                    options.Events.OnSigningOut = async e =>
-                    {
-                        await e.HttpContext.RevokeUserRefreshTokenAsync();
-                    };
                 })
                 .AddOpenIdConnect("oidc", options =>
                 {
                     options.Authority = Environment.GetEnvironmentVariable("IDENTITY_BASE_URI") != null ? $"https://{Environment.GetEnvironmentVariable("IDENTITY_BASE_URI")}" : "https://test.identity.fading-flame.com/";
-                    options.ClientSecret = Environment.GetEnvironmentVariable("FADING_FLAME_SECRET") ?? "NnsTfzUSswFVARczALPmncmKvT53j7zN";
+                    options.ClientSecret = Environment.GetEnvironmentVariable("FADING_FLAME_SECRET");
                     options.SignedOutRedirectUri = Environment.GetEnvironmentVariable("SIGNOUT_URI") != null ? $"https://{Environment.GetEnvironmentVariable("SIGNOUT_URI")}/signout-callback-oidc" : "https://localhost:5000/signout-callback-oidc";
 
                     options.ClientId = "fading-flame";
@@ -76,8 +79,13 @@ namespace FadingFlame
                    
                     options.Scope.Add("profile");
                     options.Scope.Add("email");
-                    options.Scope.Add("offline_access");
+                    // discord_id and discord_username, only set if the user signed in with Discord once
+                    options.Scope.Add("discord");
                     options.GetClaimsFromUserInfoEndpoint = true;
+                    // keep the claim names as the identity server sends them (email, given_name, sub, ...)
+                    options.MapInboundClaims = false;
+                    options.ClaimActions.MapUniqueJsonKey("discord_id", "discord_id");
+                    options.ClaimActions.MapUniqueJsonKey("discord_username", "discord_username");
 
                     options.SaveTokens = true;
 
@@ -105,8 +113,6 @@ namespace FadingFlame
                 c.BaseAddress = new Uri("http://newrecruit.eu");
             });
 
-            services.AddAccessTokenManagement()
-                .ConfigureBackchannelHttpClient();
            
             services.AddSingleton(_ =>
             {
@@ -143,6 +149,8 @@ namespace FadingFlame
 
         public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
         {
+            app.UseForwardedHeaders();
+
             if (env.IsDevelopment())
             {
                 app.UseDeveloperExceptionPage();
@@ -156,13 +164,6 @@ namespace FadingFlame
             app.UseStaticFiles();
 
             app.UseRouting();
-            
-            // hack for identity server and caddy
-            app.Use((context, next) =>
-            {
-                context.Request.Scheme = "https";
-                return next();
-            });
             
             app.UseAuthentication();
             app.UseAuthorization();
