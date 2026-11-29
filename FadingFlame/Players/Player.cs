@@ -12,6 +12,8 @@ namespace FadingFlame.Players
         public string DisplayName { get; set; }
         public string AccountEmail { get; set; }
         public string DiscordTag { get; set; }
+        [BsonIgnoreIfNull]
+        public string DiscordId { get; set; }
         [BsonIgnore]
         public Army ArmyCurrentSeason  { get; set; }
         [BsonIgnore]
@@ -36,6 +38,22 @@ namespace FadingFlame.Players
             };
         }
 
+
+        /// <summary>
+        /// Takes the Discord account from the login (only present if the user signed in with Discord once).
+        /// Returns true if something changed.
+        /// </summary>
+        public bool SetDiscordAccount(string discordId, string discordUsername)
+        {
+            if (string.IsNullOrEmpty(discordId) || DiscordId == discordId && DiscordTag == discordUsername)
+            {
+                return false;
+            }
+
+            DiscordId = discordId;
+            DiscordTag = discordUsername ?? DiscordTag;
+            return true;
+        }
 
         public void UpdateMmr(Mmr mmr)
         {

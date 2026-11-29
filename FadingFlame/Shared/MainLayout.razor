@@ -1,6 +1,5 @@
 @using FadingFlame.Players
-@using Microsoft.AspNetCore.Authentication
-@using Microsoft.AspNetCore.Http
+@using Microsoft.AspNetCore.Components.Authorization
 @using FadingFlame.Admin
 @inherits LayoutComponentBase
 
@@ -56,7 +55,7 @@
 @inject IPlayerRepository _playerRepository
 @inject LoggedInUserState _loggedInUserState
 @inject SeasonState _seasonState
-@inject IHttpContextAccessor _httpContextAccessor
+@inject AuthenticationStateProvider _authenticationStateProvider
 @inject ISeasonRepository _seasonRepository
 @inject IGeoLocationService _geoLocationService
 
@@ -81,35 +80,37 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var httpContext = _httpContextAccessor.HttpContext;
-        if (httpContext != null)
-        {
-            await httpContext.AuthenticateAsync("Cookies");
-            
-            if (_loggedInUserState.UserIsLoggedIn)
-            {
-                var player = await _playerRepository.LoadByEmail(_loggedInUserState.AccountEmail);
-                if (player == null)
-                {
-                    player = Player.Create(_loggedInUserState.UserName, _loggedInUserState.AccountEmail);
-                    await _playerRepository.Insert(player);
-                }
-                
-                #pragma warning disable 4014
-                Task.Run(() =>
-                #pragma warning restore 4014
-                {
-                    if (player.Location == null)
-                    {
-                        Task.Delay(1000).Wait();
-                        var location = _geoLocationService.GetLoggedInUserLocation().Result;
-                        player.SetLocalInformation(location);
-                        _playerRepository.Update(player).Wait();
-                    }
-                });
+        var authenticationState = await _authenticationStateProvider.GetAuthenticationStateAsync();
+        _loggedInUserState.SetUser(authenticationState.User);
 
-                _loggedInUserState.SetUserData(player);
+        if (_loggedInUserState.UserIsLoggedIn)
+        {
+            var player = await _playerRepository.LoadByEmail(_loggedInUserState.AccountEmail);
+            if (player == null)
+            {
+                player = Player.Create(_loggedInUserState.UserName, _loggedInUserState.AccountEmail);
+                await _playerRepository.Insert(player);
             }
+
+            if (player.SetDiscordAccount(_loggedInUserState.DiscordId, _loggedInUserState.DiscordUsername))
+            {
+                await _playerRepository.Update(player);
+            }
+            
+            #pragma warning disable 4014
+            Task.Run(() =>
+            #pragma warning restore 4014
+            {
+                if (player.Location == null)
+                {
+                    Task.Delay(1000).Wait();
+                    var location = _geoLocationService.GetLoggedInUserLocation().Result;
+                    player.SetLocalInformation(location);
+                    _playerRepository.Update(player).Wait();
+                }
+            });
+
+            _loggedInUserState.SetUserData(player);
         }
         
         var loadSeasons = await _seasonRepository.LoadSeasons();
