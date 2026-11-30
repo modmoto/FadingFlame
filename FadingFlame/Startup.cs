@@ -79,6 +79,7 @@ namespace FadingFlame
                    
                     options.Scope.Add("profile");
                     options.Scope.Add("email");
+                    options.Scope.Add("roles");
                     // discord_id and discord_username, only set if the user signed in with Discord once
                     options.Scope.Add("discord");
                     options.GetClaimsFromUserInfoEndpoint = true;
@@ -86,6 +87,8 @@ namespace FadingFlame
                     options.MapInboundClaims = false;
                     options.ClaimActions.MapUniqueJsonKey("discord_id", "discord_id");
                     options.ClaimActions.MapUniqueJsonKey("discord_username", "discord_username");
+                    options.ClaimActions.MapJsonKey("role", "role");
+                    options.TokenValidationParameters.RoleClaimType = "role";
 
                     options.SaveTokens = true;
 

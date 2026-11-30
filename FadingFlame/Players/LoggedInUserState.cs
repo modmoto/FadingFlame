@@ -1,12 +1,12 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Security.Claims;
 
 namespace FadingFlame.Players;
 
 public class LoggedInUserState
 {
+    public const string AdminRole = "admin-fading-flame";
+
     // set once per circuit from the AuthenticationStateProvider in MainLayout,
     // HttpContext is not reliable in Blazor Server components
     private ClaimsPrincipal _user = new(new ClaimsIdentity());
@@ -18,15 +18,6 @@ public class LoggedInUserState
 
     public event EventHandler UserLoggedIn;
     public event EventHandler UserTimeSet;
-
-    private List<string> _admins = new()
-    {
-        "simonheiss87@gmail.com", // modmoto
-        "tulmir@gmail.com", // tulmir
-        "naughtylusbupport@protonmail.com", // nautilus
-        "kara_te@yahoo.de", // just_flo
-        "maik.henschen@web.de", // SouthsideDevil
-    };
 
     public virtual void SetUserData(Player player)
     {
@@ -42,7 +33,7 @@ public class LoggedInUserState
     }
 
     public bool UserIsLoggedIn => _user.Identity?.IsAuthenticated ?? false;
-    public bool UserCanBeAdmin => _admins.Contains(AccountEmail?.ToLower());
+    public bool UserCanBeAdmin => UserIsLoggedIn && _user.IsInRole(AdminRole);
     public bool UserIsAdmin { get; private set; }
     public Player LoggedInPlayer { get; private set; } = new();
     public DateTimeOffset? CurrentUserTime { get; private set; }
