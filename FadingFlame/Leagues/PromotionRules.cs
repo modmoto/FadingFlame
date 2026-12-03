@@ -10,8 +10,7 @@ public record PromotionFixture(League Host, int Level, ObjectId Defender, Object
 {
     public bool RequiresMatch => PromotionRules.IsPlayer(Defender) && PromotionRules.IsPlayer(Challenger);
 
-    public Matchup PlayedMatch => Host.PromotionMatches.SingleOrDefault(m =>
-        m.IsPromotion && m.Player1 == Defender && m.Player2 == Challenger);
+    public Matchup PlayedMatch => Host.PromotionMatch(Defender, Challenger);
 }
 
 public static class PromotionRules
@@ -57,7 +56,7 @@ public static class PromotionRules
         void AddFixture(League host, int defenderPlace, League lower, int challengerPlace)
         {
             fixtures.Add(new PromotionFixture(host, LevelOf(host),
-                host.Players[defenderPlace - 1].Id, lower.Players[challengerPlace - 1].Id));
+                host.PlayerAt(defenderPlace), lower.PlayerAt(challengerPlace)));
         }
     }
 
@@ -89,8 +88,8 @@ public static class PromotionRules
                 if (!levels.TryAdd(standing.Id, level))
                     throw new InvalidOperationException($"A player in {group.DivisionId} appears twice in the standings.");
             }
-            var winner = group.Players.First().Id;
-            var last = group.Players.Last().Id;
+            var winner = group.PlayerAt(1);
+            var last = group.PlayerAt(League.MaxPlayerCount);
             if (level > 1 && IsPlayer(winner)) levels[winner] = level - 1;
             if (level < bottom && IsPlayer(last)) levels[last] = level + 1;
         }

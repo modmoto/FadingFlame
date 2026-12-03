@@ -79,22 +79,7 @@ namespace FadingFlame.Leagues
             var currentLeagues = await _leagueRepository.LoadForSeason(currentSeason.SeasonId);
             var lowestLeague = currentLeagues.OrderBy(PromotionRules.LevelOf).ThenBy(g => g.DivisionId).LastOrDefault()
                 ?? throw new InvalidOperationException("Create the current season's first group before adding a spare group.");
-            var nextIndex = (PromotionRules.LevelOf(lowestLeague) - 1) * 2 + (lowestLeague.DivisionId.EndsWith("B", StringComparison.OrdinalIgnoreCase) ? 2 : 1);
-            var league = LeagueConstants.CreateGroup(currentSeason, nextIndex);
-            league.StartDate = lowestLeague.StartDate;
-            for (int i = 0; i < lowestLeague.Players.Count; i++)
-            {
-                var player = Player.Create($"DummyPlayer_{i}", $"DummyMail_{i}");
-                player.Id = ObjectId.GenerateNewId();
-                league.AddPlayer(player);
-            }
-            league.CreateGameDays();
-            for (var i = 0; i < league.GameDays.Count; i++)
-            {
-                league.GameDays[i].Deployment = lowestLeague.GameDays[i].Deployment;
-                league.GameDays[i].SecondaryObjective = lowestLeague.GameDays[i].SecondaryObjective;
-            }
-
+            var league = League.CreateSpareAfter(currentSeason, lowestLeague);
             await _leagueRepository.Insert(new List<League> { league });
         }
 
@@ -152,27 +137,11 @@ namespace FadingFlame.Leagues
 
         private async Task SaveMissingPromotionMatches(League group, IEnumerable<PromotionFixture> fixtures)
         {
-            var matches = new List<Matchup>();
-            var added = new List<Matchup>();
-            foreach (var fixture in fixtures)
-            {
-                var match = fixture.PlayedMatch;
-                if (match == null)
-                {
-                    match = Matchup.CreatePromotionGame(fixture.Defender, fixture.Challenger);
-                    added.Add(match);
-                }
-                matches.Add(match);
-            }
-
-            var existingIds = group.GameDays.Skip(League.GamesCount).SelectMany(d => d.MatchupIds);
-            var obsolete = existingIds.Except(matches.Select(m => m.Id)).ToList();
-            if (added.Count == 0 && obsolete.Count == 0 && group.GameDays.Count == League.GamesCount + 1) return;
-
-            group.SetPromotionMatches(matches);
-            if (!await _leagueRepository.SavePromotionRound(group, added))
+            var update = group.SyncPromotionMatches(fixtures.Select(f => (f.Defender, f.Challenger)));
+            if (update == null) return;
+            if (!await _leagueRepository.SavePromotionRound(group, update.Added))
                 throw new InvalidOperationException($"Division {group.DivisionId} changed. Reload and try again.");
-            if (obsolete.Count > 0) await _matchupRepository.DeleteMatches(obsolete);
+            if (update.Obsolete.Count > 0) await _matchupRepository.DeleteMatches(update.Obsolete);
         }
     }
 }

@@ -34,6 +34,55 @@ namespace FadingFlame.Leagues
         [BsonElement("RelegationDeadLine")]
         public DateTime PromotionDeadLine { get; set; }
 
+        public ObjectId PlayerAt(int place) => Players[place - 1].Id;
+
+        public Matchup PromotionMatch(ObjectId defender, ObjectId challenger) =>
+            PromotionMatches.SingleOrDefault(m => m.IsPromotion && m.Player1 == defender && m.Player2 == challenger);
+
+        public PromotionRoundUpdate SyncPromotionMatches(IEnumerable<(ObjectId Defender, ObjectId Challenger)> pairings)
+        {
+            var matches = new List<Matchup>();
+            var added = new List<Matchup>();
+            foreach (var (defender, challenger) in pairings)
+            {
+                var match = PromotionMatch(defender, challenger);
+                if (match == null)
+                {
+                    match = Matchup.CreatePromotionGame(defender, challenger);
+                    added.Add(match);
+                }
+                matches.Add(match);
+            }
+
+            var obsolete = GameDays.Skip(GamesCount).SelectMany(d => d.MatchupIds)
+                .Except(matches.Select(m => m.Id)).ToList();
+            if (added.Count == 0 && obsolete.Count == 0 && GameDays.Count == GamesCount + 1) return null;
+
+            SetPromotionMatches(matches);
+            return new PromotionRoundUpdate(added, obsolete);
+        }
+
+        public static League CreateSpareAfter(Season season, League lowest)
+        {
+            var isB = lowest.DivisionId.EndsWith("B", StringComparison.OrdinalIgnoreCase);
+            var groupIndex = (PromotionRules.LevelOf(lowest) - 1) * 2 + (isB ? 2 : 1);
+            var spare = LeagueConstants.CreateGroup(season, groupIndex);
+            spare.StartDate = lowest.StartDate;
+            for (var i = 0; i < lowest.Players.Count; i++)
+            {
+                var dummy = Player.Create($"DummyPlayer_{i}", $"DummyMail_{i}");
+                dummy.Id = ObjectId.GenerateNewId();
+                spare.AddPlayer(dummy);
+            }
+            spare.CreateGameDays();
+            for (var i = 0; i < spare.GameDays.Count; i++)
+            {
+                spare.GameDays[i].Deployment = lowest.GameDays[i].Deployment;
+                spare.GameDays[i].SecondaryObjective = lowest.GameDays[i].SecondaryObjective;
+            }
+            return spare;
+        }
+
         public void RemoveFromLeague(ObjectId playerId)
         {
             SwapPlayer(playerId, ObjectId.Empty);
@@ -250,6 +299,8 @@ namespace FadingFlame.Leagues
             match.ResetGame();
         }
     }
+
+    public record PromotionRoundUpdate(List<Matchup> Added, List<ObjectId> Obsolete);
 
     public class PlayerPlacementComparer : IComparer<PlayerInLeague>
     {
