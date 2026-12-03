@@ -65,7 +65,7 @@ a, .btn-link {
     --pw-row: 2.25rem;
     display: flex;
     overflow-x: auto;
-    padding: 1rem 0 2rem;
+    padding: 1rem 2px 2rem;
 }
 
 .pw-round {
@@ -126,18 +126,27 @@ a, .btn-link {
 
 .pw-card {
     --pw-card-radius: .375rem;
+    --pw-border: rgba(0, 0, 0, .175);
     width: var(--pw-card);
+    border: 0;
     border-radius: var(--pw-card-radius);
 }
 
 .pw-row {
+    position: relative;
     display: flex;
     align-items: stretch;
     height: var(--pw-row);
+    border: 1px solid var(--pw-border);
 }
 
-.pw-row + .pw-row {
-    border-top: 1px solid rgba(0, 0, 0, .125);
+.pw-row:first-child {
+    border-radius: var(--pw-card-radius) var(--pw-card-radius) 0 0;
+}
+
+.pw-row:last-child {
+    margin-top: -1px;
+    border-radius: 0 0 var(--pw-card-radius) var(--pw-card-radius);
 }
 
 .pw-name {
@@ -168,34 +177,16 @@ a, .btn-link {
 }
 
 .pw-winner {
-    position: relative;
+    z-index: 2;
     font-weight: 600;
-}
-
-.pw-winner::after {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    z-index: 1;
     border: 2px solid var(--pw-strong);
-    pointer-events: none;
-}
-
-.pw-row:first-child.pw-winner::after {
-    border-top-left-radius: var(--pw-card-radius);
-    border-top-right-radius: var(--pw-card-radius);
-}
-
-.pw-row:last-child.pw-winner::after {
-    border-bottom-left-radius: var(--pw-card-radius);
-    border-bottom-right-radius: var(--pw-card-radius);
 }
 
 .pw-winner .pw-score {
     font-weight: 700;
 }
 
-.pw-loser {
+.pw-loser > * {
     opacity: .45;
 }
 

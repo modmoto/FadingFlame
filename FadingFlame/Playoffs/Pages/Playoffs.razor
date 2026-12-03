@@ -178,7 +178,7 @@ else
     {
         var matchups = _playoffs.Rounds[roundIndex].Matchups;
         var slotHeight = _playoffs.Rounds[0].Matchups.Count * SlotHeightRem * 16 / matchups.Count;
-        var halfRow = RowRem * 16 / 2;
+        var halfRow = (RowRem * 16 - 1) / 2;
         var middle = GapRem * 16 / 2;
         var end = GapRem * 16 + 1;
 
