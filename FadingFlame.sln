@@ -9,8 +9,12 @@ ProjectSection(SolutionItems) = preProject
 	.gitignore = .gitignore
 	azure-pipelines.yml = azure-pipelines.yml
 	.dockerignore = .dockerignore
-	docker-compose.token.yml = docker-compose.token.yml
+	docker-compose.yml = docker-compose.yml
 	Dockerfile = Dockerfile
+	build\build-stage.yml = build\build-stage.yml
+	deploy\deploy-stage.yml = deploy\deploy-stage.yml
+	deploy\test.env = deploy\test.env
+	deploy\prod.env = deploy\prod.env
 EndProjectSection
 EndProject
 Global
