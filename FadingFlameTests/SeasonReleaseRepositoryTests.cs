@@ -41,7 +41,7 @@ public class SeasonReleaseRepositoryTests
             await seasons.Update(season); // A stale settings form must preserve the saved release.
             var loaded = (await seasons.LoadSeasons()).Single(s => s.SeasonId == 200);
             Assert.That(loaded.ReleaseRoster, Is.EqualTo(roster));
-            Assert.ThrowsAsync<InvalidOperationException>(() => players.Update(first));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => players.Update(first));
             var latest = (await players.LoadAll()).Single(p => p.Id == first.Id);
             latest.DiscordTag = "updated";
             await players.Update(latest);
@@ -89,10 +89,10 @@ public class SeasonReleaseRepositoryTests
             await players.SaveRegistration(300, player, army, 7);
             var staleForm = await players.Load(player.Id);
             var roster = await seasons.BeginRelease(300, new() { new(player.Id, army.Id) });
-            Assert.ThrowsAsync<InvalidOperationException>(() => players.SaveRegistration(300, staleForm, null, null));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => players.SaveRegistration(300, staleForm, null, null));
             await players.ReleaseLists(300, roster);
             await seasons.OpenRegistration(301);
-            Assert.ThrowsAsync<InvalidOperationException>(() => players.SaveRegistration(300, staleForm, null, null));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => players.SaveRegistration(300, staleForm, null, null));
             Assert.That((await players.Load(player.Id)).ArmyCurrentSeason.Id, Is.EqualTo(army.Id));
         }
         finally

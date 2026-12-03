@@ -80,7 +80,7 @@ public class SeasonDraftRepositoryTests
         });
 
         var failedWriter = new LeagueRepository(_client, interrupted.Object);
-        Assert.ThrowsAsync<TimeoutException>(() => failedWriter.ReplaceDraft(2, draft));
+        await Assert.ThrowsAsync<TimeoutException>(() => failedWriter.ReplaceDraft(2, draft));
         var recovered = await _leagues.LoadForSeason(2);
         Assert.That(MatchIds(recovered), Is.EquivalentTo(oldMatches));
         Assert.That((await _matches.LoadMatches(oldMatches)).Count, Is.EqualTo(oldMatches.Count));
@@ -128,7 +128,7 @@ public class SeasonDraftRepositoryTests
         var failedWriter = new LeagueRepository(_client, interrupted.Object);
         var next = _field.Build();
 
-        Assert.ThrowsAsync<TimeoutException>(() => failedWriter.ReplaceDraft(2, next));
+        await Assert.ThrowsAsync<TimeoutException>(() => failedWriter.ReplaceDraft(2, next));
         var recovered = await _leagues.LoadForSeason(2);
         Assert.That(MatchIds(recovered), Is.EquivalentTo(MatchIds(next)));
         Assert.That(await _matches.LoadMatches(MatchIds(original)), Is.Empty);

@@ -56,17 +56,15 @@ else
     public EventCallback OnDeleteListChange { get; set; }
     private bool _openEditMask;
 
-    private async void OnSaveRequest()
+    private async Task OnSaveRequest()
     {
         await OnRequestListChange.InvokeAsync();
         _openEditMask = false;
-        StateHasChanged();
     }
     
-    private async void OnDeleteRequest()
+    private async Task OnDeleteRequest()
     {
         await OnDeleteListChange.InvokeAsync();
         _openEditMask = false;
-        StateHasChanged();
     }
 }

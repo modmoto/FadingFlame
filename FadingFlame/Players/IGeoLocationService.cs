@@ -80,9 +80,11 @@ namespace FadingFlame.Players
             
             if (location.TimezoneRaw == null)
             {
-                var timeDiff = await _jsRuntime.InvokeAsync<int>("GetTimezoneOffset");
-                var timeSpanDiff = TimeSpan.FromMinutes(-timeDiff);
-                location.TimezoneRaw = timeZoneInfos.FirstOrDefault(ti => ti.BaseUtcOffset == timeSpanDiff)?.Id;
+                var browserOffset = await GetBrowserUtcOffset();
+                if (browserOffset != null)
+                {
+                    location.TimezoneRaw = timeZoneInfos.FirstOrDefault(ti => ti.BaseUtcOffset == browserOffset)?.Id;
+                }
             }
 
             return location;
@@ -91,9 +93,21 @@ namespace FadingFlame.Players
         public async Task<DateTimeOffset> GetLoggedInUserTime()
         {
             // this is in the main layout class hard coded
-            var timeDiff = await _jsRuntime.InvokeAsync<int>("GetTimezoneOffset");
-            var timeSpanDiff = TimeSpan.FromMinutes(-timeDiff);
-            return DateTimeOffset.Now.ToOffset(timeSpanDiff);
+            var browserOffset = await GetBrowserUtcOffset();
+            return DateTimeOffset.Now.ToOffset(browserOffset ?? TimeSpan.Zero);
+        }
+
+        private async Task<TimeSpan?> GetBrowserUtcOffset()
+        {
+            try
+            {
+                var timeDiff = await _jsRuntime.InvokeAsync<int>("GetTimezoneOffset");
+                return TimeSpan.FromMinutes(-timeDiff);
+            }
+            catch (Exception e) when (e is JSException or JSDisconnectedException or InvalidOperationException or TaskCanceledException)
+            {
+                return null;
+            }
         }
 
         public List<RegionInfo> GetCountries()

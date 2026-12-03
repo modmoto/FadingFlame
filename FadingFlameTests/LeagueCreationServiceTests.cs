@@ -35,10 +35,10 @@ public class LeagueCreationServiceTests
     }
 
     [Test]
-    public void IncompleteEnrollmentPreservesTheExistingDraft()
+    public async Task IncompleteEnrollmentPreservesTheExistingDraft()
     {
         _field.Enrolled.RemoveAt(0);
-        Assert.ThrowsAsync<InvalidOperationException>(() => _service.MakePromotionsAndDemotions(2));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.MakePromotionsAndDemotions(2));
         _leagues.Verify(r => r.ReplaceDraft(It.IsAny<int>(), It.IsAny<List<League>>()), Times.Never);
     }
 
@@ -72,13 +72,13 @@ public class LeagueCreationServiceTests
     }
 
     [Test]
-    public void CannotReleaseAStaleDraft()
+    public async Task CannotReleaseAStaleDraft()
     {
         var draft = _field.Build();
         _leagues.Setup(r => r.LoadForSeason(2)).ReturnsAsync(draft);
         _field.Enrolled.RemoveAt(0);
         _field.SignUp("Replacement", experienced: true);
-        Assert.ThrowsAsync<InvalidOperationException>(() => _service.MakeSeasonOfficial(2));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.MakeSeasonOfficial(2));
         _seasons.Verify(r => r.BeginRelease(It.IsAny<int>(), It.IsAny<List<SeasonRegistration>>()), Times.Never);
         _players.Verify(r => r.ReleaseLists(It.IsAny<int>(), It.IsAny<List<SeasonRegistration>>()), Times.Never);
     }
@@ -97,7 +97,7 @@ public class LeagueCreationServiceTests
     }
 
     [Test]
-    public void ChangedPromotionWinnerRequiresANewDraft()
+    public async Task ChangedPromotionWinnerRequiresANewDraft()
     {
         _leagues.Setup(r => r.LoadForSeason(2)).ReturnsAsync(_field.Build());
         var match = _field.Group("1A").PromotionMatches.Single();
@@ -115,18 +115,18 @@ public class LeagueCreationServiceTests
         _field.Next.ReleaseRoster = roster;
         _players.SetupSequence(r => r.ReleaseLists(2, roster))
             .ThrowsAsync(new TimeoutException()).Returns(Task.CompletedTask);
-        Assert.ThrowsAsync<TimeoutException>(() => _service.MakeSeasonOfficial(2));
+        await Assert.ThrowsAsync<TimeoutException>(() => _service.MakeSeasonOfficial(2));
         _seasons.Verify(r => r.OpenRegistration(It.IsAny<int>()), Times.Never);
-        Assert.ThrowsAsync<InvalidOperationException>(() => _service.MakePromotionsAndDemotions(2));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.MakePromotionsAndDemotions(2));
         await _service.MakeSeasonOfficial(2);
         _seasons.Verify(r => r.OpenRegistration(3), Times.Once);
         _players.Verify(r => r.PlayersThatEnrolledInNextSeason(), Times.Never);
     }
 
     [Test]
-    public void StaleAdminPageCannotReleaseTheWrongSeason()
+    public async Task StaleAdminPageCannotReleaseTheWrongSeason()
     {
-        Assert.ThrowsAsync<InvalidOperationException>(() => _service.MakeSeasonOfficial(1));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.MakeSeasonOfficial(1));
         _seasons.Verify(r => r.BeginRelease(It.IsAny<int>(), It.IsAny<List<SeasonRegistration>>()), Times.Never);
     }
 

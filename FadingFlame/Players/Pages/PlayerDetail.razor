@@ -425,7 +425,11 @@
     _messageStoreLists = new ValidationMessageStore(_editContextLists);
     _messageStoreListsNextSeason = new ValidationMessageStore(_editContextListsNextSeason);
 
-    _editContextUser.OnValidationRequested += (_, _) => OnSubmit();
+    _editContextUser.OnValidationRequested += async (_, _) =>
+    {
+      await OnSubmit();
+      StateHasChanged();
+    };
 
     _loggedInUserState.UserLoggedIn += (_, _) => StateHasChanged();
     _loggedInUserState.UserTimeSet += (_, _) => StateHasChanged();
@@ -436,6 +440,7 @@
   {
     await base.SetParametersAsync(parameters);
     await OnInitializedAsync();
+    StateHasChanged();
   }
 
   protected override async Task OnInitializedAsync()
@@ -471,8 +476,6 @@
 
         SetListEditModel();
         SetListNextSeasonEditModel();
-
-        StateHasChanged();
       }
     }
     else
@@ -588,7 +591,7 @@
     }
   }
 
-  private async void OnSubmit()
+  private async Task OnSubmit()
   {
     _loading = true;
     _messageStoreUser.Clear();
@@ -608,7 +611,6 @@
     _player.Update(_editUserModel);
     await _playerRepository.Update(_player);
     _loading = false;
-    StateHasChanged();
   }
 
   private void NavigateToLeague(ObjectId leagueId)
