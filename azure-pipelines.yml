@@ -11,7 +11,7 @@ stages:
       secrets: fading-flame-test
       artifactFolder: $(Pipeline.Workspace)/docker-compose
       tag: $(Build.BuildId)
-      condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/master'), eq(variables['Build.Reason'], 'IndividualCI'))
+      condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/master'), ne(variables['Build.Reason'], 'PullRequest'))
 
   - template: deploy/deploy-stage.yml
     parameters:
@@ -21,4 +21,4 @@ stages:
       secrets: fading-flame-prod
       artifactFolder: $(Pipeline.Workspace)/docker-compose
       tag: $(Build.BuildId)
-      condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/master'), eq(variables['Build.Reason'], 'IndividualCI'))
+      condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/master'), ne(variables['Build.Reason'], 'PullRequest'))

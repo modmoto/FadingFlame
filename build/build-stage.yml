@@ -42,7 +42,7 @@ stages:
               projects: '**/*Tests.csproj'
 
           - task: Docker@2
-            condition: eq(variables['Build.Reason'], 'IndividualCI')
+            condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
             inputs:
               containerRegistry: 'official-docker-modmoto'
               repository: 'modmoto/fading-flame'
