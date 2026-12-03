@@ -35,31 +35,45 @@
 }
 else
 {
-    <div>
-        <div style="display: flex; padding-top: 3rem">
-            @for (int i = 0; i < _playoffs.Rounds.Count; i++)
-            {
-                <div style="display: flex; flex-direction: column; justify-content: space-around; justify-items: center; ">
-                    <div class="mx-4 mt-1 mb-3" style="position: absolute; top: 10rem">Round @(_playoffs.Rounds.Count - i)</div>
-                    <div class="mx-4 mt-1 mb-3 blockquote-footer" style="position: absolute; top: 11.5rem">until @_playoffs.Rounds[i].DeadLine.ToMyDate()</div>
-                    @foreach (var matchup in _playoffs.Rounds[i].Matchups)
+    <div class="pw-bracket">
+        @for (int i = 0; i < _playoffs.Rounds.Count; i++)
+        {
+            var roundIndex = i;
+            var round = _playoffs.Rounds[i];
+            <div class="pw-round">
+                <div class="pw-round-header">
+                    <div class="pw-round-title">@GetRoundName(roundIndex)</div>
+                    <div class="blockquote-footer mt-1">until @round.DeadLine.ToMyDate()</div>
+                </div>
+                <div class="pw-slots" style="height: @(_playoffs.Rounds[0].Matchups.Count * SlotHeightRem)rem">
+                    @for (int j = 0; j < round.Matchups.Count; j++)
                     {
-                        <div class="@GetClasses(matchup)" @onclick="() => GoToMatch(matchup)" style="width: 12rem">
-                            <div class="card-body" style="padding: 0 !important;">
-                                <div class="playoff-border playoff-block">
-                                    <div class="playoff-name">@GetName(matchup.Player1)</div>
-                                    <div class="bg-opacity-25 bg-dark playoff-number playoff-number-top">@matchup.Result?.Player1?.BattlePoints</div>
+                        var matchup = round.Matchups[j];
+                        <div class="pw-slot">
+                            <div class="@GetClasses(matchup)" @onclick="() => GoToMatch(matchup)">
+                                <div class="pw-row @GetRowClass(matchup, matchup.Player1)">
+                                    <div class="pw-name" title="@GetName(matchup.Player1)">@GetName(matchup.Player1)</div>
+                                    <div class="pw-score">@matchup.Result?.Player1?.BattlePoints</div>
                                 </div>
-                                <div class="playoff-block">
-                                    <div class="playoff-name">@GetName(matchup.Player2)</div>
-                                    <div class="bg-opacity-25 bg-dark playoff-number playoff-number-bottom">@matchup.Result?.Player2?.BattlePoints</div>
+                                <div class="pw-row @GetRowClass(matchup, matchup.Player2)">
+                                    <div class="pw-name" title="@GetName(matchup.Player2)">@GetName(matchup.Player2)</div>
+                                    <div class="pw-score">@matchup.Result?.Player2?.BattlePoints</div>
                                 </div>
                             </div>
                         </div>
                     }
+                    @if (roundIndex < _playoffs.Rounds.Count - 1)
+                    {
+                        <svg class="pw-links" viewBox="0 0 @Px(GapRem) @Px(_playoffs.Rounds[0].Matchups.Count * SlotHeightRem)">
+                            @foreach (var link in GetLinks(roundIndex))
+                            {
+                                <path class="@link.CssClass" d="@link.Path" />
+                            }
+                        </svg>
+                    }
                 </div>
-            }
-        </div>
+            </div>
+        }
     </div>
 }
 
@@ -126,7 +140,7 @@ else
     
     private string GetClasses(Matchup matchup)
     {
-        var classes = UserIsOneOfThePlayers(matchup) ? "bg-light card mx-4 my-1" : "card mx-4 my-1";
+        var classes = UserIsOneOfThePlayers(matchup) ? "bg-light card pw-card" : "card pw-card";
         if (matchup.Player2 == ObjectId.Empty)
         {
             classes += " invisible";
@@ -136,6 +150,83 @@ else
             classes += " cursor";
         }
         return classes;
+    }
+
+    private string GetRoundName(int roundIndex)
+    {
+        return (_playoffs.Rounds.Count - roundIndex) switch
+        {
+            1 => "Final",
+            2 => "Semifinal",
+            3 => "Quarterfinal",
+            _ => $"Round of {_playoffs.Rounds[roundIndex].Matchups.Count * 2}"
+        };
+    }
+
+    private const double SlotHeightRem = 6;
+    private const double GapRem = 3;
+    private const double RowRem = 2.25;
+    private const double LinkRadiusPx = 6;
+
+    private record Link(string CssClass, string Path);
+
+    private static string Px(double rem) => (rem * 16).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string F(double value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private IEnumerable<Link> GetLinks(int roundIndex)
+    {
+        var matchups = _playoffs.Rounds[roundIndex].Matchups;
+        var slotHeight = _playoffs.Rounds[0].Matchups.Count * SlotHeightRem * 16 / matchups.Count;
+        var halfRow = RowRem * 16 / 2;
+        var middle = GapRem * 16 / 2;
+        var end = GapRem * 16 + 1;
+
+        var links = new List<Link>();
+        for (var j = 0; j < matchups.Count; j++)
+        {
+            var matchup = matchups[j];
+            if (matchup.Player2 == ObjectId.Empty) continue;
+
+            var decided = IsDecided(matchup);
+            var offset = !decided ? 0 : matchup.Result.Winner == matchup.Player1 ? -halfRow : halfRow;
+            var y0 = (j + 0.5) * slotHeight + offset;
+            var y1 = (j / 2 * 2 + 1) * slotHeight + (j % 2 == 0 ? -halfRow : halfRow);
+
+            var distance = Math.Abs(y1 - y0);
+            string path;
+            if (distance < 0.5)
+            {
+                path = $"M-1,{F(y0)} H{F(end)}";
+            }
+            else
+            {
+                var direction = Math.Sign(y1 - y0);
+                var radius = Math.Min(LinkRadiusPx, distance / 2);
+                var firstSweep = direction > 0 ? 1 : 0;
+                var secondSweep = direction > 0 ? 0 : 1;
+                path = $"M-1,{F(y0)} H{F(middle - radius)} " +
+                       $"A{F(radius)},{F(radius)} 0 0 {firstSweep} {F(middle)},{F(y0 + direction * radius)} " +
+                       $"V{F(y1 - direction * radius)} " +
+                       $"A{F(radius)},{F(radius)} 0 0 {secondSweep} {F(middle + radius)},{F(y1)} " +
+                       $"H{F(end)}";
+            }
+
+            links.Add(new Link(decided ? "pw-link pw-link-won" : "pw-link", path));
+        }
+
+        return links.OrderBy(l => l.CssClass.Length);
+    }
+
+    private static bool IsDecided(Matchup matchup)
+    {
+        return matchup.Result != null && !matchup.Result.IsDraw;
+    }
+
+    private static string GetRowClass(Matchup matchup, ObjectId playerId)
+    {
+        if (!IsDecided(matchup)) return "";
+        return matchup.Result.Winner == playerId ? "pw-winner" : "pw-loser";
     }
 
     private bool GameHasAllPlayers(Matchup matchup)
