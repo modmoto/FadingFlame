@@ -51,6 +51,7 @@ stages:
                     failOnStdErr: false
                     inline: |
                       set -e
+                      exec 2>&1
                       cd $(TARGET_FOLDER)
                       set -a
                       . ./${{ parameters.envFile }}
